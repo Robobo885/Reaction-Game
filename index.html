@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Поймай квадрат — полная версия</title>
+<style>
+body{margin:0;padding:0;height:100vh;display:flex;justify-content:center;align-items:center;background:#000000;color:white;font-family:Arial,sans-serif;flex-direction:column;}
+#menu,#game-over,#level-select{text-align:center;}
+#game{width:500px;height:400px;background:#222;position:relative;overflow:hidden;border:2px solid white;display:none;}
+.square{position:absolute;cursor:pointer;}
+#hud{margin-top:15px;font-size:18px;display:none;gap:20px;}
+#game-over{display:none;margin-top:20px;font-size:22px;color:yellow;}
+button{margin:5px;padding:8px 15px;font-size:14px;border:none;border-radius:5px;cursor:pointer;background:limegreen;color:white;}
+button:hover{background:green;}
+#level-select{display:none;max-width:520px;overflow-y:auto;max-height:400px;}
+.level-btn{margin:2px;background:#444;}
+.level-btn:hover{background:#666;}
+.locked{background:#000000;color:gray;cursor:not-allowed;}
+#levels-container div{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;}
+</style>
+</head>
+<body>
+<h1>Поймай квадрат 🟥</h1>
+
+<div id="menu">
+<p>Выбери режим:</p>
+<button onclick="startGame('time')">⏳ На время</button>
+<button onclick="startGame('levels')">🎮 10000 уровней</button>
+<button onclick="startGame('infinite')">♾ Бесконечное время</button>
+<button onclick="startGame('bonus')">💎 Бонусные квадраты</button>
+<button onclick="openLevelSelect()">📜 Выбрать уровень</button>
+<div id="records"></div>
+</div>
+
+<div id="level-select">
+<h2>Выбор уровня</h2>
+<div id="levels-container"></div>
+<button onclick="backToMenu()">⬅ Назад</button>
+</div>
+
+<div id="game"></div>
+
+<div id="hud">
+<div id="score">Очки: 0</div>
+<div id="lives">Жизни: 3</div>
+<div id="level">Уровень: -</div>
+<div id="time">Время: -</div>
+</div>
+
+<div id="game-over"></div>
+<button id="backToMenu" style="display:none;" onclick="backToMenu()">⬅ В меню</button>
+
+<audio id="pop" src="https://actions.google.com/sounds/v1/cartoon/pop.ogg"></audio>
+<audio id="error" src="https://actions.google.com/sounds/v1/cartoon/wood_plank_flicks.ogg"></audio>
+<audio id="end" src="https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg"></audio>
+<audio id="music" src="https://actions.google.com/sounds/v1/alarms/beep_short.ogg" loop></audio>
+<audio id="levelup" src="https://actions.google.com/sounds/v1/cartoon/slide_whistle_to_drum_hit.ogg"></audio>
+
+<script>
+const game=document.getElementById("game");
+const scoreDisplay=document.getElementById("score");
+const livesDisplay=document.getElementById("lives");
+const levelDisplay=document.getElementById("level");
+const timeDisplay=document.getElementById("time");
+const gameOverText=document.getElementById("game-over");
+const hud=document.getElementById("hud");
+const menu=document.getElementById("menu");
+const levelSelect=document.getElementById("level-select");
+const levelsContainer=document.getElementById("levels-container");
+const backToMenuBtn=document.getElementById("backToMenu");
+const recordsDiv=document.getElementById("records");
+
+const popSound=document.getElementById("pop");
+const errorSound=document.getElementById("error");
+const endSound=document.getElementById("end");
+const music=document.getElementById("music");
+const levelupSound=document.getElementById("levelup");
+
+let score,lives,time,spawnSpeed,gameInterval,timerInterval;
+let level,maxLevels=10000;
+let mode="time";
+
+let records={
+time:localStorage.getItem("record_time")||0,
+levels:localStorage.getItem("record_levels")||0,
+infinite:localStorage.getItem("record_infinite")||0,
+bonus:localStorage.getItem("record_bonus")||0
+};
+let unlockedLevel=parseInt(localStorage.getItem("unlocked_level"))||1;
+
+function updateRecordsDisplay(){
+recordsDiv.innerHTML=`⏳ Рекорд (На время): ${records.time}<br>🎮 Рекорд (10000 уровней): ${records.levels}<br>♾ Рекорд (Бесконечно): ${records.infinite}<br>💎 Рекорд (Бонусные): ${records.bonus}<br>🔓 Доступный уровень: ${unlockedLevel}`;
+}
+updateRecordsDisplay();
+
+function spawnSquare(){
+  const square=document.createElement("div");
+  square.classList.add("square");
+  let size=50;
+  let color="red";
+
+  if(mode==="infinite"||mode==="bonus"){
+    size=Math.floor(Math.random()*40)+20; // 20-60px
+    if(mode==="bonus"){
+      const rand=Math.random();
+      if(rand<0.01){ // 1% алмаз
+        color="#00ffff";
+        square.dataset.bonus="diamond"; // 50 очков
+      } else if(rand<0.11){ // 10% золотой
+        color="gold";
+        square.dataset.bonus="true"; // 10 очков
+      } else {
+        color=`hsl(${Math.random()*360},70%,50%)`;
+      }
+    } else {
+      color=`hsl(${Math.random()*360},70%,50%)`;
+    }
+  }
+
+  square.style.width=size+"px";
+  square.style.height=size+"px";
+  square.style.backgroundColor=color;
+
+  const x=Math.random()*(game.clientWidth-size);
+  const y=Math.random()*(game.clientHeight-size);
+  square.style.left=x+"px";
+  square.style.top=y+"px";
+
+  let caught=false;
+  square.addEventListener("click",()=>{
+    if(!caught){
+      caught=true;
+      if(square.dataset.bonus==="diamond") score+=50;
+      else if(square.dataset.bonus==="true") score+=10;
+      else score+=1;
+      scoreDisplay.textContent="Очки: "+score;
+      popSound.currentTime=0;
+      popSound.play();
+      game.removeChild(square);
+    }
+  });
+
+  game.appendChild(square);
+
+  setTimeout(()=>{
+    if(game.contains(square)){
+      game.removeChild(square);
+      if(!caught && lives!==null){
+        lives--;
+        livesDisplay.textContent="Жизни: "+lives;
+        errorSound.currentTime=0;
+        errorSound.play();
+        if(lives<=0) endGame();
+      }
+    }
+  },1500);
+}
+
+function startGame(selectedMode,startLevel=1){
+mode=selectedMode;
+score=0;
+level=startLevel;
+lives=(mode==="infinite"||mode==="bonus")?null:3;
+time=(mode==="time")?60:15;
+spawnSpeed=2000-(level-1)*0.5;
+if(spawnSpeed<200) spawnSpeed=200;
+
+game.innerHTML="";
+hud.style.display="flex";
+game.style.display="block";
+menu.style.display="none";
+levelSelect.style.display="none";
+gameOverText.style.display="none";
+backToMenuBtn.style.display="none";
+
+scoreDisplay.textContent="Очки: 0";
+livesDisplay.textContent=(lives!==null)?"Жизни: "+lives:"";
+levelDisplay.textContent=(mode==="levels")?`Уровень: ${level} / ${maxLevels}`:(mode==="infinite")?"Режим: Бесконечно":(mode==="bonus")?"Режим: Бонусные":"Уровень: -";
+timeDisplay.textContent=(mode==="time"||mode==="levels")?"Время: "+time:"Время: ∞";
+
+music.currentTime=0;
+music.play();
+
+startRound();
+}
+
+function startRound(){
+clearInterval(gameInterval);
+clearInterval(timerInterval);
+gameInterval=setInterval(spawnSquare,spawnSpeed);
+if(mode==="time"||mode==="levels"){
+timerInterval=setInterval(()=>{
+time--;
+timeDisplay.textContent="Время: "+time;
+if(time<=0){clearInterval(gameInterval);clearInterval(timerInterval);if(mode==="time") endGame(); else nextLevel();}
+},1000);
+}
+}
+
+function nextLevel(){
+if(level<maxLevels){
+level++;
+if(level>unlockedLevel){unlockedLevel=level;localStorage.setItem("unlocked_level",unlockedLevel);}
+spawnSpeed=2000-(level-1)*0.5;
+if(spawnSpeed<200) spawnSpeed=200;
+time=15;
+levelDisplay.textContent=`Уровень: ${level} / ${maxLevels}`;
+levelupSound.currentTime=0;
+levelupSound.play();
+startRound();
+updateRecordsDisplay();
+}else endGame(true);
+}
+
+function endGame(won=false){
+clearInterval(gameInterval);
+clearInterval(timerInterval);
+music.pause();
+endSound.currentTime=0;
+endSound.play();
+
+let msg="";
+if(mode==="time"){if(score>records.time){records.time=score;localStorage.setItem("record_time",score);msg=`🎉 Новый рекорд в режиме "На время"! ${score} очков`;} else msg=`Итог (На время): ${score} очков`;}
+else if(mode==="levels"){if(score>records.levels){records.levels=score;localStorage.setItem("record_levels",score);msg=`🎉 Новый рекорд в "10000 уровнях"! ${score} очков`;} else msg=`Итог (10000 уровней): ${score} очков`;}
+else if(mode==="infinite"){if(score>records.infinite){records.infinite=score;localStorage.setItem("record_infinite",score);msg=`🎉 Новый рекорд в "Бесконечном режиме"! ${score} очков`;} else msg=`Итог (Бесконечно): ${score} очков`;}
+else if(mode==="bonus"){if(score>records.bonus){records.bonus=score;localStorage.setItem("record_bonus",score);msg=`🎉 Новый рекорд в "Бонусном режиме"! ${score} очков`;} else msg=`Итог (Бонусные): ${score} очков`;}
+
+gameOverText.textContent=msg;
+gameOverText.style.display="block";
+backToMenuBtn.style.display="inline-block";
+updateRecordsDisplay();
+}
+
+function backToMenu(){
+hud.style.display="none";
+game.style.display="none";
+menu.style.display="block";
+levelSelect.style.display="none";
+gameOverText.style.display="none";
+backToMenuBtn.style.display="none";
+updateRecordsDisplay();
+}
+
+function openLevelSelect(){
+menu.style.display="none";
+levelSelect.style.display="block";
+levelsContainer.innerHTML="";
+
+const container=document.createElement("div");
+for(let i=1;i<=maxLevels;i++){
+const btn=document.createElement("button");
+btn.textContent=i;
+btn.className="level-btn";
+if(i<=unlockedLevel) btn.onclick=()=>startGame("levels",i);
+else btn.classList.add("locked");
+container.appendChild(btn);
+}
+levelsContainer.appendChild(container);
+}
+</script>
+</body>
+</html>
